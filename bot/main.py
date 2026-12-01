@@ -1431,6 +1431,33 @@ def run_d2ip(chat_id, message_id, domain):
     # Coba multiple resolver
     multi = d2ip_resolve_multi(domain)
 
+    # Fallback NS delegation: jika tidak ada IP sama sekali, resolve IP nameserver-nya
+    all_ips = []
+    if ip:
+        all_ips.append(ip)
+    for ips in multi.values():
+        all_ips.extend(ips)
+    if not all_ips:
+        ns_hosts = []
+        try:
+            out = subprocess.run(["dig", "+short", domain, "NS"], capture_output=True, text=True, timeout=10)
+            for line in out.stdout.splitlines():
+                h = line.strip().rstrip(".")
+                if h:
+                    ns_hosts.append(h)
+        except Exception:
+            pass
+        ns_fallback_ips = []
+        for h in ns_hosts:
+            try:
+                nip = socket.gethostbyname(h)
+                if re.match(r'^\d{1,3}(\.\d{1,3}){3}$', nip) and nip not in ns_fallback_ips:
+                    ns_fallback_ips.append(nip)
+            except Exception:
+                pass
+        if ns_fallback_ips:
+            multi["NS (fallback)"] = ns_fallback_ips
+
     lines = [f"Domain: <b>{esc(domain)}</b>\n"]
     if ip:
         lines.append(f"Socket: <code>{esc(ip)}</code>")
